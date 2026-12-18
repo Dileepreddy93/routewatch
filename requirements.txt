@@ -1,0 +1,6 @@
+asgiref==3.14.0
+Django==5.2.20
+gunicorn==23.0.0
+packaging==26.4
+sqlparse==0.6.1
+whitenoise==6.12.0

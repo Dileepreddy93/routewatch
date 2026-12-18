@@ -7,6 +7,7 @@ from django.core.exceptions import RequestDataTooBig
 from django.http import FileResponse, JsonResponse
 
 from .domain import LABELS, choose, classify, samples, summarize
+from .nws import nws_weather
 from .providers import ProviderError, coord_key, demo_routes, demo_weather, live_routes, live_weather
 
 HOUR = timedelta(hours=1)
@@ -65,10 +66,15 @@ def plan(request):
         forecast_start = (departure if mode == "demo" else now).replace(minute=0,second=0,microsecond=0)
         source = demo_routes() if mode == "demo" else live_routes(origin,destination,departure)
         prepared = [(name, points, list(samples(points,interval))) for name,points in source]
-        weather = live_weather(
-            [(lon,lat) for _,_,checkpoints in prepared for lon,lat,_,_ in checkpoints],
-            5,
-        ) if mode == "live" else {}
+        coordinates = [(lon, lat) for _, _, checkpoints in prepared for lon, lat, _, _ in checkpoints]
+        weather = live_weather(coordinates, 5) if mode == "live" else {}
+        weather_source = "Open-Meteo" if weather else None
+        if mode == "live" and not weather:
+            try:
+                weather = nws_weather(coordinates, 5)
+                weather_source = "US National Weather Service"
+            except ProviderError:
+                weather = {}
 
         def observation(lon,lat,instant):
             hour = instant.replace(minute=0,second=0,microsecond=0)
@@ -100,10 +106,14 @@ def plan(request):
         )
         if len(routes) < 3:
             warning += f" The routing provider returned {len(routes)} distinct option(s), not three."
+        if weather_source:
+            warning += f" Forecast source: {weather_source}."
+        if weather_source == "US National Weather Service":
+            warning += " NWS hourly precipitation is estimated from its forecast windows; liquid equivalent is a conservative upper bound on rain."
         if mode == "live" and any(route["unknownMiles"] for route in routes):
             warning += " Some checkpoints have no usable forecast. Unrated routes are not recommended."
         return JsonResponse(dict(mode=mode,forecastStart=forecast_start.isoformat(),warning=warning,
-            recommendedId=choose(routes),routes=routes),json_dumps_params={"allow_nan":False})
+            recommendedId=choose(routes),weatherSource=weather_source,routes=routes),json_dumps_params={"allow_nan":False})
     except RequestDataTooBig:
         return JsonResponse({"error":"Request too large."},status=413)
     except (ValueError, UnicodeError, OverflowError) as error:

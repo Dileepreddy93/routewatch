@@ -109,6 +109,20 @@ class APITests(SimpleTestCase):
 
 class AdapterTests(SimpleTestCase):
     @patch("backend.providers.get_json")
+    def test_failed_forecast_batch_does_not_discard_other_points(self, request):
+        request.side_effect = [
+            ProviderError("Test interruption"),
+            {"hourly": {"time": ["2026-12-19T13:00", "2026-12-19T14:00"],
+                        "wind_speed_10m": [10, 12], "rain": [0, 0],
+                        "showers": [0, 0], "snowfall": [0, 0]}},
+        ]
+        locations = [(-88 + i/100, 42) for i in range(31)]
+        series = live_weather(locations, 5)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(len(series), 1)
+        self.assertEqual(next(iter(series[(-87.7, 42)].values())), (10, 0, 0))
+
+    @patch("backend.providers.get_json")
     def test_weather_units_and_multiple_coordinates(self, get_json):
         get_json.return_value = [
             {"hourly": {"time": ["2026-12-19T13:00", "2026-12-19T14:00"], "wind_speed_10m": [31, 12],

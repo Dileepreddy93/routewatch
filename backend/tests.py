@@ -92,9 +92,10 @@ class APITests(SimpleTestCase):
         self.assertEqual(response.json(),{"error":"Routing unavailable."})
         provider.assert_called_once()
 
+    @patch("backend.views.nws_weather", side_effect=ProviderError("Test failure"))
     @patch("backend.views.live_weather", return_value={})
     @patch("backend.views.live_routes", return_value=[("Only",[(0,0,0,0),(1,0,20*MILE_M,1800)])])
-    def test_live_shortfall_and_unknown(self,_routes,_weather):
+    def test_live_shortfall_and_unknown(self,_routes,_weather,_fallback):
         response=self.post(mode="live",departure=(datetime.now(timezone.utc)+timedelta(hours=2)).isoformat())
         self.assertEqual(response.status_code,200)
         data=response.json()

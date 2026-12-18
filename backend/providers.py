@@ -1,14 +1,19 @@
 """Fixed-host adapters. Raw provider errors and keys never reach clients."""
 import json
+import logging
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import urlopen
 
 from .domain import MILE_M
+
+logger = logging.getLogger(__name__)
+weather_lock = Lock()
 
 
 class ProviderError(Exception):
@@ -22,7 +27,11 @@ def get_json(base, params, *, label):
             if len(data) > 12_000_000:
                 raise ProviderError(f"{label} response exceeded the size limit.")
             return json.loads(data)
-    except (HTTPError, URLError, TimeoutError, UnicodeError, ValueError, OSError) as error:
+    except HTTPError as error:
+        logger.warning("%s upstream returned HTTP %s", label, error.code)
+        raise ProviderError(f"{label} is temporarily unavailable. No substituted data was used.") from error
+    except (URLError, TimeoutError, UnicodeError, ValueError, OSError) as error:
+        logger.warning("%s upstream request failed (%s)", label, type(error).__name__)
         raise ProviderError(f"{label} is temporarily unavailable. No substituted data was used.") from error
 
 
@@ -157,8 +166,12 @@ def live_weather(coords, days):
             result[k]=values
         return result
 
-    result={}
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for response in pool.map(fetch,batches):
-            result.update(response)
+    result = {}
+    # The free forecast endpoint queues requests by IP; keep batches serial.
+    with weather_lock:
+        for batch in batches:
+            try:
+                result.update(fetch(batch))
+            except ProviderError:
+                logger.warning("Forecast unavailable for %d points; coverage remains unknown", len(batch))
     return result

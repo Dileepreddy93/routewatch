@@ -100,6 +100,8 @@ def plan(request):
         )
         if len(routes) < 3:
             warning += f" The routing provider returned {len(routes)} distinct option(s), not three."
+        if mode == "live" and any(route["unknownMiles"] for route in routes):
+            warning += " Some checkpoints have no usable forecast. Unrated routes are not recommended."
         return JsonResponse(dict(mode=mode,forecastStart=forecast_start.isoformat(),warning=warning,
             recommendedId=choose(routes),routes=routes),json_dumps_params={"allow_nan":False})
     except RequestDataTooBig:
